@@ -13,6 +13,8 @@ const TYPES = [
   { v: "sale", l: "Продажби" },
   { v: "transfer_in", l: "Прехвърляне вход" },
   { v: "transfer_out", l: "Прехвърляне изход" },
+  { v: "processing_out", l: "Преработка (вложено)" },
+  { v: "processing_in", l: "Преработка (добито)" },
 ];
 
 export default function HistoryPage() {
