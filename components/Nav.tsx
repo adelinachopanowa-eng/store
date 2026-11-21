@@ -62,7 +62,7 @@ export default function Nav() {
       </aside>
 
       {/* ─── Мобилен: горна лента ─── */}
-      <div className="md:hidden sticky top-0 z-40 bg-brand-700 text-white">
+      <div className="no-print md:hidden sticky top-0 z-40 bg-brand-700 text-white">
         <div className="flex items-center justify-between px-4 py-3">
           <div className="font-bold">
             Прогрестрейд<span className="text-accent-400"> ·</span>

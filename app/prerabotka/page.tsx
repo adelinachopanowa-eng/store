@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import ListToolbar, { matchesQuery, inPeriod } from "@/components/ListToolbar";
 import MaterialPicker from "@/components/MaterialPicker";
+import PhotoUpload from "@/components/PhotoUpload";
 import { ComboValue } from "@/components/Combobox";
 import { MaterialBalance } from "@/lib/types";
 import { fmtKg, fmtLv, fmtPrice, fmtDate } from "@/lib/format";
@@ -128,7 +130,14 @@ export default function ProcessingPage() {
             <tbody>
               {filtered.map((p) => (
                 <tr key={p.id} className="hover:bg-brand-50/60">
-                  <td className="td font-semibold text-brand-700" data-label="№">{p.seq_no ?? "—"}</td>
+                  <td className="td font-semibold text-brand-700" data-label="№">
+                    {p.seq_no ?? "—"}
+                    {(p.photo_paths?.length ?? 0) > 0 && (
+                      <span className="ml-1 text-slate-400" title={`${p.photo_paths.length} снимки`}>
+                        📷
+                      </span>
+                    )}
+                  </td>
                   <td className="td whitespace-nowrap" data-label="Дата">{fmtDate(p.doc_date)}</td>
                   <td className="td font-medium text-slate-900" data-label="Вложен материал">
                     {p.in_mat?.name || "—"}
@@ -144,6 +153,12 @@ export default function ProcessingPage() {
                       <VoidedBadge />
                     ) : (
                       <div className="flex gap-1 items-center">
+                        <Link
+                          href={`/prerabotka/${p.id}`}
+                          className="text-xs text-brand-600 hover:underline px-2 py-1 rounded hover:bg-brand-50"
+                        >
+                          🖨 Протокол
+                        </Link>
                         <button
                           className="text-xs text-slate-500 hover:text-brand-600 px-2 py-1 rounded hover:bg-slate-100"
                           onClick={() => {
@@ -211,6 +226,16 @@ function ProcessingModal({
   const [note, setNote] = useState("");
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [savedId, setSavedId] = useState<string | null>(null);
+  const [savedSeq, setSavedSeq] = useState<number | null>(null);
+
+  // Снимките се пазят в колоната photo_paths на документа.
+  async function persistPhotos(id: string, next: string[]) {
+    setPhotos(next);
+    const { error } = await supabase.from("wh_processing").update({ photo_paths: next }).eq("id", id);
+    if (error) setErr(error.message);
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -220,13 +245,17 @@ function ProcessingModal({
       setLines([emptyLine()]);
       setDocDate(editItem.doc_date ? editItem.doc_date.slice(0, 10) : "");
       setNote(editItem.note || "");
+      setPhotos(editItem.photo_paths || []);
     } else {
       setInputId("");
       setInputQty("");
       setLines([emptyLine()]);
       setDocDate(new Date().toISOString().slice(0, 10));
       setNote("");
+      setPhotos([]);
     }
+    setSavedId(null);
+    setSavedSeq(null);
     setErr("");
   }, [open, editItem]);
 
@@ -290,7 +319,7 @@ function ProcessingModal({
           }
         }
 
-        const { error } = await supabase.rpc("wh_record_processing", {
+        const { data: newId, error } = await supabase.rpc("wh_record_processing", {
           p_input_material_id: inputId,
           p_input_quantity: inQty,
           p_outputs: lines.map((l, i) => ({
@@ -303,6 +332,19 @@ function ProcessingModal({
           p_operator_name: null,
         });
         if (error) throw new Error(error.message);
+
+        // Записът е готов — модалът превключва към качване на снимки.
+        onSaved();
+        const id = newId as string;
+        setPhotos([]);
+        setSavedId(id);
+        const { data: row } = await supabase
+          .from("wh_processing")
+          .select("seq_no")
+          .eq("id", id)
+          .single();
+        if (row?.seq_no != null) setSavedSeq(row.seq_no);
+        return;
       }
       onSaved();
       onClose();
@@ -317,10 +359,43 @@ function ProcessingModal({
     <Modal
       open={open}
       onClose={onClose}
-      title={isEdit ? `Редакция на преработка №${editItem?.seq_no ?? ""}` : "Нова преработка"}
+      title={
+        savedId
+          ? "Преработката е записана"
+          : isEdit
+          ? `Редакция на преработка №${editItem?.seq_no ?? ""}`
+          : "Нова преработка"
+      }
       wide
     >
       <div className="space-y-4">
+        {savedId ? (
+          <>
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+              Преработка{savedSeq != null ? ` № ${savedSeq}` : ""} е записана. Наличностите са
+              обновени.
+            </div>
+
+            <Field label="Снимки" hint="от телефон се отваря направо камерата">
+              <PhotoUpload
+                folder={`processing/${savedId}`}
+                paths={photos}
+                onChange={(next) => persistPhotos(savedId, next)}
+              />
+            </Field>
+
+            <FormError msg={err} />
+            <FormActions>
+              <Link href={`/prerabotka/${savedId}`} className="btn-secondary">
+                🖨 Протокол
+              </Link>
+              <button className="btn-primary" onClick={onClose}>
+                Готово
+              </button>
+            </FormActions>
+          </>
+        ) : (
+        <>
         {isEdit ? (
           <div className="rounded-lg bg-slate-50 p-3 text-sm space-y-1">
             <div>
@@ -491,6 +566,16 @@ function ProcessingModal({
           </Field>
         </FormGrid>
 
+        {isEdit && (
+          <Field label="Снимки" hint="от телефон се отваря направо камерата">
+            <PhotoUpload
+              folder={`processing/${editItem.id}`}
+              paths={photos}
+              onChange={(next) => persistPhotos(editItem.id, next)}
+            />
+          </Field>
+        )}
+
         <FormError msg={err} />
         <FormActions>
           <button className="btn-secondary" onClick={onClose}>
@@ -500,6 +585,8 @@ function ProcessingModal({
             {saving ? "Запис…" : isEdit ? "Запази промените" : "Преработи"}
           </button>
         </FormActions>
+        </>
+        )}
       </div>
     </Modal>
   );
