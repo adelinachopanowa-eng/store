@@ -22,7 +22,8 @@ import Combobox, { ComboValue } from "@/components/Combobox";
 import MaterialPicker from "@/components/MaterialPicker";
 import PhotoUpload from "@/components/PhotoUpload";
 
-type Alloc = { mat: ComboValue; mode: "pct" | "kg"; amount: string };
+type Line = { mat: ComboValue; qty: string; price: string };
+const emptyLine = (): Line => ({ mat: { id: null, name: "" }, qty: "", price: "" });
 const emptyMat: ComboValue = { id: null, name: "" };
 
 // Кратко описание на закупените материали по доставка
@@ -72,7 +73,7 @@ export default function DeliveriesPage() {
     setLoading(true);
     const { data } = await supabase
       .from("wh_deliveries")
-      .select("*, wh_suppliers(name), wh_delivery_allocations(material_id, quantity_kg, client_name, wh_materials(name))")
+      .select("*, wh_suppliers(name), wh_delivery_allocations(material_id, quantity_kg, unit_price, value, client_name, wh_materials(name))")
       .eq("voided", false)
       .order("doc_date", { ascending: false })
       .limit(100);
@@ -88,7 +89,7 @@ export default function DeliveriesPage() {
     <div>
       <PageHeader
         title="Доставки"
-        subtitle="Въвеждане на доставки с разпределение по материали"
+        subtitle="Всеки материал със своето количество и своя цена"
         actions={
           <button
             className="btn-primary"
@@ -150,7 +151,17 @@ export default function DeliveriesPage() {
                   <td data-label="Доставчик" className="td">{d.wh_suppliers?.name || d.supplier_name || "—"}</td>
                   <td data-label="Материал" className="td">{matLabel(d)}</td>
                   <td data-label="Нето" className="td text-right">{fmtKg(d.net_quantity)}</td>
-                  <td data-label="Цена" className="td text-right">{d.unit_price != null ? fmtPrice(d.unit_price) : <span className="text-amber-500 text-xs">без цена</span>}</td>
+                  <td data-label="Цена" className="td text-right">
+                    {d.unit_price != null ? (
+                      fmtPrice(d.unit_price)
+                    ) : d.total_value != null && Number(d.net_quantity) > 0 ? (
+                      <span title="различни цени по редовете — показано е средното">
+                        ~{fmtPrice(Number(d.total_value) / Number(d.net_quantity))}
+                      </span>
+                    ) : (
+                      <span className="text-amber-500 text-xs">без цена</span>
+                    )}
+                  </td>
                   <td data-label="Стойност" className="td text-right font-medium">{d.total_value != null ? fmtLv(d.total_value) : "—"}</td>
                   <td data-label="Фактура" className="td">
                     {d.needs_invoice && <InvoiceBadge invoiced={d.invoiced} number={d.invoice_number} />}
@@ -225,8 +236,6 @@ function DeliveryModal({
   const isEdit = !!editItem;
 
   const [supplier, setSupplier] = useState<ComboValue>({ id: null, name: "" });
-  const [net, setNet] = useState("");
-  const [price, setPrice] = useState("");
   const [pay, setPay] = useState<"cash" | "bank">("cash");
   const [paid, setPaid] = useState(false);
   const [needsInvoice, setNeedsInvoice] = useState(false);
@@ -237,7 +246,7 @@ function DeliveryModal({
   const [docDate, setDocDate] = useState("");
   const [note, setNote] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
-  const [allocs, setAllocs] = useState<Alloc[]>([{ mat: { ...emptyMat }, mode: "pct", amount: "100" }]);
+  const [lines, setLines] = useState<Line[]>([emptyLine()]);
   const [err, setErr] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -250,8 +259,6 @@ function DeliveryModal({
           ? { id: editItem.supplier_id, name: editItem.wh_suppliers?.name || "" }
           : { id: null, name: editItem.supplier_name || "" }
       );
-      setNet(String(editItem.net_quantity ?? ""));
-      setPrice(editItem.unit_price != null ? String(editItem.unit_price) : "");
       setPay(editItem.payment_method || "cash");
       setPaid(!!editItem.paid);
       setNeedsInvoice(!!editItem.needs_invoice);
@@ -262,11 +269,22 @@ function DeliveryModal({
       setDocDate(editItem.doc_date ? editItem.doc_date.slice(0, 10) : "");
       setNote(editItem.note || "");
       setPhotos(editItem.photo_paths || []);
-      setAllocs([{ mat: { ...emptyMat }, mode: "pct", amount: "100" }]);
+      setLines(
+        ((editItem.wh_delivery_allocations || []) as any[]).map((a) => ({
+          mat: { id: a.material_id, name: a.wh_materials?.name || "" },
+          qty: String(a.quantity_kg ?? ""),
+          // При по-старите доставки цената стои само в заглавието — иначе
+          // записът на редакция би я изтрил.
+          price:
+            a.unit_price != null
+              ? String(a.unit_price)
+              : editItem.unit_price != null
+              ? String(editItem.unit_price)
+              : "",
+        }))
+      );
     } else {
       setSupplier({ id: null, name: "" });
-      setNet("");
-      setPrice("");
       setPay("cash");
       setPaid(false);
       setNeedsInvoice(false);
@@ -276,25 +294,28 @@ function DeliveryModal({
       setDocNumber("");
       setDocDate("");
       setNote("");
-      setAllocs([{ mat: { ...emptyMat }, mode: "pct", amount: "100" }]);
+      setPhotos([]);
+      setLines([emptyLine()]);
     }
     setErr("");
   }, [open, editItem]);
 
-  const netN = Number(net) || 0;
-  const priceN = price !== "" ? Number(price) : null;
-  const total = priceN != null && netN > 0 ? netN * priceN : null;
+  const lineQty = (l: Line) => Number(l.qty) || 0;
+  const lineVal = (l: Line) => (l.price !== "" ? lineQty(l) * Number(l.price) : null);
+  const netN = useMemo(() => lines.reduce((s, l) => s + lineQty(l), 0), [lines]);
+  const total = useMemo(() => {
+    const vals = lines.map(lineVal).filter((v): v is number => v != null);
+    return vals.length ? vals.reduce((s, v) => s + v, 0) : null;
+  }, [lines]);
+  const priced = lines.filter((l) => l.price !== "").length;
 
-  const allocKg = useMemo(
-    () => allocs.map((a) => (a.mode === "pct" ? (netN * (Number(a.amount) || 0)) / 100 : Number(a.amount) || 0)),
-    [allocs, netN]
-  );
-  const sumAlloc = allocKg.reduce((s, n) => s + n, 0);
-  const allocOk = Math.abs(sumAlloc - netN) < 0.01 && netN > 0;
+  function setLine(i: number, patch: Partial<Line>) {
+    setLines((prev) => prev.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+  }
 
   async function save() {
     setErr("");
-    if (netN <= 0) return setErr("Въведете нетно количество.");
+    if (!isEdit && netN <= 0) return setErr("Добавете поне един ред с количество.");
 
     setSaving(true);
     try {
@@ -306,7 +327,7 @@ function DeliveryModal({
           p_doc_date: docDate ? new Date(docDate + "T12:00:00").toISOString() : null,
           p_supplier_id: supplier.id,
           p_supplier_name: supplier.id ? null : supplier.name || null,
-          p_unit_price: priceN,
+          p_unit_price: null, // цените се задават по редове
           p_payment_method: pay,
           p_paid: paid,
           p_note: note || null,
@@ -316,34 +337,51 @@ function DeliveryModal({
           p_invoice_date: needsInvoice && invoiced && invDate ? new Date(invDate + "T12:00:00").toISOString() : null,
         });
         if (error) throw new Error(error.message);
+
+        // Цените се поправят по редове, без да се пипат количествата.
+        const prices = lines
+          .filter((l) => l.mat.id)
+          .map((l) => ({ material_id: l.mat.id, unit_price: l.price !== "" ? Number(l.price) : null }));
+        if (prices.length) {
+          const { error: pe } = await supabase.rpc("wh_set_delivery_prices", {
+            p_delivery_id: editItem.id,
+            p_prices: prices,
+          });
+          if (pe) throw new Error(pe.message);
+        }
       } else {
-        // New delivery
-        if (allocs.some((a) => !a.mat.name.trim())) return setErr("Изберете или въведете материал за всеки ред.");
-        if (!allocOk)
-          return setErr(`Сборът на материалите (${sumAlloc.toFixed(3)} т) трябва да е равен на нетното количество (${netN.toFixed(3)} т).`);
+        // Нова доставка — всеки ред носи своето количество и своята цена.
+        if (lines.some((l) => !l.mat.name.trim())) return setErr("Изберете или въведете материал за всеки ред.");
+        if (lines.some((l) => lineQty(l) <= 0)) return setErr("Въведете количество на всеки ред.");
 
         const ids: string[] = [];
-        for (const a of allocs) {
-          if (a.mat.id) {
-            ids.push(a.mat.id);
+        for (const l of lines) {
+          if (l.mat.id) {
+            ids.push(l.mat.id);
           } else {
-            const { data, error } = await supabase.rpc("wh_get_or_create_material", { p_name: a.mat.name.trim() });
+            const { data, error } = await supabase.rpc("wh_get_or_create_material", { p_name: l.mat.name.trim() });
             if (error) throw new Error(error.message);
             ids.push(data as string);
           }
         }
+        if (new Set(ids).size !== ids.length) return setErr("Един и същ материал е добавен два пъти.");
+
         const { error } = await supabase.rpc("wh_record_delivery", {
           p_supplier_id: supplier.id,
           p_supplier_name: supplier.id ? null : supplier.name || null,
-          p_net_quantity: netN,
-          p_unit_price: priceN,
+          p_net_quantity: null, // извежда се от редовете
+          p_unit_price: null,
           p_payment_method: pay,
           p_paid: paid,
           p_doc_number: docNumber || null,
           p_doc_date: docDate ? new Date(docDate + "T12:00:00").toISOString() : new Date().toISOString(),
           p_note: note || null,
           p_operator_name: null,
-          p_allocations: allocs.map((_, i) => ({ material_id: ids[i], quantity_kg: allocKg[i] })),
+          p_allocations: lines.map((l, i) => ({
+            material_id: ids[i],
+            quantity_kg: lineQty(l),
+            ...(l.price !== "" ? { unit_price: Number(l.price) } : {}),
+          })),
         });
         if (error) throw new Error(error.message);
       }
@@ -360,7 +398,7 @@ function DeliveryModal({
   return (
     <Modal open={open} onClose={onClose} title={isEdit ? "Редакция на доставка" : "Нова доставка"} wide>
       <div className="space-y-4">
-        <FormGrid cols={2}>
+        <FormGrid cols={3}>
           <Field label="Доставчик" hint="изберете от базата или въведете нов">
             <Combobox
               items={suppliers.map((s) => ({ id: s.id, name: s.name }))}
@@ -372,115 +410,150 @@ function DeliveryModal({
           <Field label="Документ №">
             <input className="input" value={docNumber} onChange={(e) => setDocNumber(e.target.value)} />
           </Field>
-        </FormGrid>
-
-        <FormGrid cols={3}>
-          <Field label="Нетно (т)" required hint="чисто тегло">
-            <input
-              className="input"
-              type="number"
-              step="0.001"
-              value={net}
-              onChange={(e) => setNet(e.target.value)}
-              readOnly={isEdit}
-              disabled={isEdit}
-            />
-          </Field>
-          <Field label="Покупна цена (€/т)" hint="може да се добави по-късно">
-            <input className="input" type="number" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
-          </Field>
           <Field label="Дата">
             <input className="input" type="date" value={docDate} onChange={(e) => setDocDate(e.target.value)} />
           </Field>
         </FormGrid>
 
-        {(netN > 0 || total != null) && (
-          <div className="grid grid-cols-2 gap-4 rounded-lg bg-slate-50 p-3 text-sm">
-            <div>
-              <span className="text-slate-500">Нето: </span>
-              <span className="font-semibold">{fmtKg(netN)}</span>
-            </div>
-            <div>
-              <span className="text-slate-500">Стойност: </span>
-              <span className="font-semibold">{total != null ? fmtLv(total) : "—"}</span>
-            </div>
-          </div>
-        )}
-
-        {!isEdit && (
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="label mb-0">Разпределение по материали</label>
+        {/* ─── Редове: материал · количество · цена ─── */}
+        <div>
+          <div className="flex items-center justify-between mb-2">
+            <label className="label mb-0">Материали в доставката</label>
+            {!isEdit && (
               <button
                 type="button"
                 className="text-sm text-brand-600 hover:underline"
-                onClick={() => setAllocs([...allocs, { mat: { ...emptyMat }, mode: "kg", amount: "" }])}
+                onClick={() => setLines([...lines, emptyLine()])}
               >
                 + Добави материал
               </button>
-            </div>
-            <div className="hidden sm:grid grid-cols-[1fr_84px_104px_96px_32px] gap-2 px-1 pb-1 text-xs font-medium text-slate-400">
-              <div>Материал</div>
-              <div>Вид</div>
-              <div>Стойност</div>
-              <div className="text-right">= т</div>
-              <div></div>
-            </div>
-            <div className="space-y-3 sm:space-y-2">
-              {allocs.map((a, i) => (
-                <div key={i} className="grid grid-cols-[72px_minmax(0,1fr)_minmax(0,auto)_28px] sm:grid-cols-[1fr_84px_104px_96px_32px] gap-2 items-center rounded-lg border border-slate-100 p-2 sm:border-0 sm:p-0">
-                  <div className="col-span-full sm:col-span-1">
-                  <MaterialPicker
-                    all={materials.map((m) => ({ id: m.material_id, name: m.material_name }))}
-                    inStock={materials.map((m) => ({ id: m.material_id, name: m.material_name, qty: Number(m.quantity_kg) }))}
-                    value={a.mat}
-                    onChange={(v) => {
-                      const c = [...allocs];
-                      c[i].mat = v;
-                      setAllocs(c);
-                    }}
-                    placeholder="Материал"
-                  />
-                  </div>
-                  <select
-                    className="input"
-                    value={a.mode}
-                    onChange={(e) => {
-                      const c = [...allocs];
-                      c[i].mode = e.target.value as any;
-                      setAllocs(c);
-                    }}
-                  >
-                    <option value="pct">%</option>
-                    <option value="kg">т</option>
-                  </select>
+            )}
+          </div>
+
+          {isEdit && (
+            <p className="mb-2 text-xs text-slate-400">
+              Количествата не се редактират, защото движат наличностите — за корекция анулирайте и
+              въведете наново. Цените може да се поправят тук.
+            </p>
+          )}
+
+          <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_110px_120px_120px_32px] gap-2 px-1 pb-1 text-xs font-medium text-slate-400">
+            <div>Материал</div>
+            <div className="text-right">Количество (т)</div>
+            <div className="text-right">Цена (€/т)</div>
+            <div className="text-right">Стойност</div>
+            <div></div>
+          </div>
+
+          <div className="space-y-3 sm:space-y-2">
+            {lines.map((l, i) => (
+              <div
+                key={i}
+                className="rounded-lg border border-slate-200 p-2 sm:border-0 sm:p-0 sm:grid sm:grid-cols-[minmax(0,1fr)_110px_120px_120px_32px] sm:gap-2 sm:items-center"
+              >
+                <div className="min-w-0">
+                  {isEdit ? (
+                    <div className="input bg-slate-50 truncate">{l.mat.name || "—"}</div>
+                  ) : (
+                    <MaterialPicker
+                      all={materials.map((m) => ({ id: m.material_id, name: m.material_name }))}
+                      inStock={materials.map((m) => ({
+                        id: m.material_id,
+                        name: m.material_name,
+                        qty: Number(m.quantity_kg),
+                      }))}
+                      value={l.mat}
+                      onChange={(v) => setLine(i, { mat: v })}
+                      placeholder="Материал"
+                    />
+                  )}
+                </div>
+
+                <div className="mt-2 grid grid-cols-2 gap-2 sm:mt-0 sm:contents">
+                  <Field label="Количество (т)" className="sm:hidden">
+                    <input
+                      className="input text-right"
+                      type="number"
+                      step="0.001"
+                      inputMode="decimal"
+                      value={l.qty}
+                      readOnly={isEdit}
+                      disabled={isEdit}
+                      onChange={(e) => setLine(i, { qty: e.target.value })}
+                    />
+                  </Field>
                   <input
-                    className="input"
+                    className="input text-right hidden sm:block"
                     type="number"
                     step="0.001"
-                    value={a.amount}
-                    onChange={(e) => {
-                      const c = [...allocs];
-                      c[i].amount = e.target.value;
-                      setAllocs(c);
-                    }}
+                    inputMode="decimal"
+                    value={l.qty}
+                    readOnly={isEdit}
+                    disabled={isEdit}
+                    onChange={(e) => setLine(i, { qty: e.target.value })}
                   />
-                  <div className="min-w-0 truncate text-sm text-slate-500 text-right tabular-nums">{fmtKg(allocKg[i])}</div>
-                  <button
-                    type="button"
-                    className="text-slate-400 hover:text-red-600 text-center"
-                    onClick={() => setAllocs(allocs.filter((_, j) => j !== i))}
-                  >
-                    ×
-                  </button>
+
+                  <Field label="Цена (€/т)" className="sm:hidden">
+                    <input
+                      className="input text-right"
+                      type="number"
+                      step="0.01"
+                      inputMode="decimal"
+                      placeholder="по-късно"
+                      value={l.price}
+                      onChange={(e) => setLine(i, { price: e.target.value })}
+                    />
+                  </Field>
+                  <input
+                    className="input text-right hidden sm:block"
+                    type="number"
+                    step="0.01"
+                    inputMode="decimal"
+                    placeholder="по-късно"
+                    value={l.price}
+                    onChange={(e) => setLine(i, { price: e.target.value })}
+                  />
                 </div>
-              ))}
-            </div>
-            <div className={`mt-2 text-sm ${allocOk ? "text-emerald-600" : "text-amber-600"}`}>
-              Сбор: {fmtKg(sumAlloc)} / {fmtKg(netN)} {allocOk ? "✓" : "(трябва да съвпадат)"}
-            </div>
+
+                <div className="mt-2 flex items-center justify-between sm:mt-0 sm:contents">
+                  <span className="micro-label text-slate-400 sm:hidden">Стойност</span>
+                  <div className="min-w-0 text-right text-sm tabular-nums font-medium text-slate-700 [overflow-wrap:anywhere]">
+                    {lineVal(l) != null ? fmtLv(lineVal(l) as number) : "—"}
+                  </div>
+                  {!isEdit && (
+                    <button
+                      type="button"
+                      className="text-slate-400 hover:text-red-600 px-2 sm:px-0 sm:text-center"
+                      title="Премахни реда"
+                      onClick={() => setLines(lines.length > 1 ? lines.filter((_, j) => j !== i) : lines)}
+                    >
+                      ×
+                    </button>
+                  )}
+                  {isEdit && <span className="hidden sm:block" />}
+                </div>
+              </div>
+            ))}
           </div>
-        )}
+
+          {netN > 0 && (
+            <div className="mt-2 flex flex-wrap justify-end gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+              <span>
+                <span className="text-slate-500">Общо количество: </span>
+                <span className="font-semibold tabular-nums">{fmtKg(netN)}</span>
+              </span>
+              <span>
+                <span className="text-slate-500">Обща стойност: </span>
+                <span className="font-semibold tabular-nums">{total != null ? fmtLv(total) : "—"}</span>
+              </span>
+              {total != null && priced < lines.length && (
+                <span className="basis-full text-right text-xs text-amber-600">
+                  {lines.length - priced} реда са без цена — стойността е само за останалите.
+                </span>
+              )}
+            </div>
+          )}
+        </div>
 
         <FormGrid cols={2}>
           <Field label="Начин на плащане">
