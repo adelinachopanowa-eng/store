@@ -206,10 +206,14 @@ export function Stat({
     red: "text-red-600",
   };
   return (
-    <div className="card p-4">
+    <div className="card min-w-0 p-3 sm:p-4">
       <div className="micro-label text-slate-500">{label}</div>
-      <div className={`text-2xl font-bold mt-1 tabular-nums ${colors[color]}`}>{value}</div>
-      {sub && <div className="text-xs text-slate-400 mt-0.5">{sub}</div>}
+      <div
+        className={`text-xl sm:text-2xl font-bold mt-1 tabular-nums leading-tight [overflow-wrap:anywhere] ${colors[color]}`}
+      >
+        {value}
+      </div>
+      {sub && <div className="text-xs text-slate-400 mt-0.5 [overflow-wrap:anywhere]">{sub}</div>}
     </div>
   );
 }

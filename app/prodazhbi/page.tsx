@@ -382,7 +382,7 @@ function SaleModal({
         </FormGrid>
 
         {sel && (
-          <div className="grid grid-cols-3 gap-4 rounded-lg bg-slate-50 p-3 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 rounded-lg bg-slate-50 p-3 text-sm">
             <div>
               <span className="text-slate-500">Себестойност: </span>
               <span className="font-semibold">{fmtLv(cost)}</span>

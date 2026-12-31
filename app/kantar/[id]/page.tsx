@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { Company } from "@/lib/types";
 import { Loading } from "@/components/ui";
+import { useFitOnePage } from "@/lib/printFit";
 
 const kg = (n: number | null | undefined) =>
   (n ?? 0).toLocaleString("bg-BG", { maximumFractionDigits: 0 });
@@ -27,6 +28,8 @@ export default function WeighNotePrint() {
   const [d, setD] = useState<any | null>(null);
   const [company, setCompany] = useState<Company | null>(null);
   const [loading, setLoading] = useState(true);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useFitOnePage(sheetRef);
 
   useEffect(() => {
     (async () => {
@@ -54,17 +57,17 @@ export default function WeighNotePrint() {
   const multi = lines.length > 1;
 
   return (
-    <div className="py-6 flex flex-col items-center">
+    <div className="py-4 px-3 sm:py-6 sm:px-4 flex flex-col items-center print:p-0">
       <div className="no-print mb-4 flex gap-2">
         <button className="btn-secondary" onClick={() => router.push("/kantar")}>← Назад</button>
         <button className="btn-primary" onClick={() => window.print()}>🖨 Печат</button>
       </div>
 
-      <div className="print-sheet bg-white shadow-sm border border-slate-200 mx-auto" style={{ width: "210mm", minHeight: "297mm", padding: "16mm" }}>
+      <div ref={sheetRef} className="print-sheet mx-auto w-full max-w-[210mm] sm:min-h-[297mm] bg-white shadow-sm border border-slate-200 p-4 sm:p-8 md:p-[16mm]">
         {/* Хедър */}
-        <div className="flex items-end justify-between border-b-4 border-brand-600 pb-4">
-          <div>
-            <div className="text-2xl font-black tracking-tight text-brand-700">{company?.name || "—"}</div>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between border-b-4 border-brand-600 pb-4">
+          <div className="min-w-0">
+            <div className="text-xl sm:text-2xl font-black tracking-tight text-brand-700 [overflow-wrap:anywhere]">{company?.name || "—"}</div>
             <div className="text-xs text-slate-600 mt-1 leading-relaxed">
               {company?.eik && <span>ЕИК: {company.eik}　</span>}
               {company?.vat_no && <span>ДДС: {company.vat_no}</span>}
@@ -76,23 +79,23 @@ export default function WeighNotePrint() {
               )}
             </div>
           </div>
-          <div className="text-right">
+          <div className="sm:text-right">
             <div className="text-xs uppercase tracking-widest text-slate-500">Кантарна бележка</div>
-            <div className="text-4xl font-black text-brand-700">№ {d.seq_no ?? "—"}</div>
+            <div className="text-3xl sm:text-4xl font-black text-brand-700">№ {d.seq_no ?? "—"}</div>
             {company?.site_name && <div className="text-xs text-slate-500 mt-1">Площадка: {company.site_name}</div>}
           </div>
         </div>
 
         {/* Дата/час */}
-        <div className="flex justify-between items-center bg-brand-50 rounded-lg px-4 py-3 mt-5 text-sm">
+        <div className="flex flex-col gap-1 sm:flex-row sm:justify-between sm:items-center bg-brand-50 rounded-lg px-3 sm:px-4 py-3 mt-4 sm:mt-5 text-sm">
           <div><span className="text-slate-500">Дата на измерване: </span><span className="font-bold text-slate-900">{wt.d}</span></div>
           <div><span className="text-slate-500">Час: </span><span className="font-bold text-slate-900">{wt.tm}</span></div>
           {d.doc_number && <div><span className="text-slate-500">Документ №: </span><span className="font-semibold text-slate-900">{d.doc_number}</span></div>}
         </div>
 
         {/* Реквизити */}
-        <div className="grid grid-cols-3 gap-4 mt-5">
-          <InfoBox label="Клиент">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3 mt-4 sm:mt-5">
+          <InfoBox label="Клиент" className="col-span-2 sm:col-span-1">
             <div className="font-bold text-slate-900 text-base">{clientName}</div>
             <div className="text-xs text-slate-600 mt-0.5">
               {sup?.eik && <span>ЕИК: {sup.eik}　</span>}
@@ -109,11 +112,11 @@ export default function WeighNotePrint() {
         </div>
 
         {/* Таблица с измервания */}
-        <div className="mt-6">
-          <table className="w-full border-collapse text-sm">
+        <div className="mt-5 sm:mt-6">
+          <table className="rtable w-full border-collapse text-sm">
             <thead>
               <tr className="bg-brand-600 text-white">
-                <th className="text-left font-semibold px-3 py-2 border border-brand-700">№</th>
+                <th className="text-left font-semibold px-3 py-2 border border-brand-700 max-sm:!hidden">№</th>
                 <th className="text-left font-semibold px-3 py-2 border border-brand-700">Материал</th>
                 <th className="text-right font-semibold px-3 py-2 border border-brand-700">Бруто (кг)</th>
                 <th className="text-right font-semibold px-3 py-2 border border-brand-700">Тара (кг)</th>
@@ -123,23 +126,23 @@ export default function WeighNotePrint() {
             <tbody>
               {lines.map((a, i) => (
                 <tr key={i} className={i % 2 ? "bg-cream" : "bg-white"}>
-                  <td className="px-3 py-2 border border-slate-300">{i + 1}</td>
-                  <td className="px-3 py-2 border border-slate-300 font-medium">
+                  <td className="px-3 py-2 border border-slate-300 max-sm:!hidden">{i + 1}</td>
+                  <td data-label="Материал" className="px-3 py-2 border border-slate-300 font-medium">
                     {a.client_name || a.wh_materials?.name || "—"}
                   </td>
-                  <td className="px-3 py-2 border border-slate-300 text-right tabular-nums">{kg(a.gross_kg)}</td>
-                  <td className="px-3 py-2 border border-slate-300 text-right tabular-nums">{kg(a.tare_kg)}</td>
-                  <td className="px-3 py-2 border border-slate-300 text-right tabular-nums font-semibold">{kg(a.net_kg)}</td>
+                  <td data-label="Бруто (кг)" className="px-3 py-2 border border-slate-300 text-right tabular-nums">{kg(a.gross_kg)}</td>
+                  <td data-label="Тара (кг)" className="px-3 py-2 border border-slate-300 text-right tabular-nums">{kg(a.tare_kg)}</td>
+                  <td data-label="Нето (кг)" className="px-3 py-2 border border-slate-300 text-right tabular-nums font-semibold">{kg(a.net_kg)}</td>
                 </tr>
               ))}
             </tbody>
             {multi && (
               <tfoot>
                 <tr className="bg-brand-50 font-bold">
-                  <td className="px-3 py-2 border border-slate-300" colSpan={2}>ОБЩО</td>
-                  <td className="px-3 py-2 border border-slate-300 text-right tabular-nums">{kg(d.gross_kg)}</td>
-                  <td className="px-3 py-2 border border-slate-300 text-right tabular-nums">{kg(d.tare_kg)}</td>
-                  <td className="px-3 py-2 border border-slate-300 text-right tabular-nums">{kg(d.net_kg)}</td>
+                  <td data-label="" className="px-3 py-2 border border-slate-300" colSpan={2}>ОБЩО</td>
+                  <td data-label="Бруто (кг)" className="px-3 py-2 border border-slate-300 text-right tabular-nums">{kg(d.gross_kg)}</td>
+                  <td data-label="Тара (кг)" className="px-3 py-2 border border-slate-300 text-right tabular-nums">{kg(d.tare_kg)}</td>
+                  <td data-label="Нето (кг)" className="px-3 py-2 border border-slate-300 text-right tabular-nums">{kg(d.net_kg)}</td>
                 </tr>
               </tfoot>
             )}
@@ -147,22 +150,22 @@ export default function WeighNotePrint() {
 
           {/* Акцент общо нето */}
           <div className="mt-4 flex justify-end">
-            <div className="bg-brand-600 text-white rounded-lg px-6 py-3 text-right">
+            <div className="min-w-0 bg-brand-600 text-white rounded-lg px-4 sm:px-6 py-3 text-right">
               <div className="text-xs uppercase tracking-widest text-accent-400">Общо нето</div>
-              <div className="text-3xl font-black tabular-nums">{kg(d.net_kg)} <span className="text-lg">кг</span></div>
+              <div className="text-2xl sm:text-3xl font-black tabular-nums leading-tight">{kg(d.net_kg)} <span className="text-base sm:text-lg">кг</span></div>
               <div className="text-xs text-brand-100">{t(d.net_quantity)} т</div>
             </div>
           </div>
         </div>
 
         {/* Подпис */}
-        <div className="mt-20 flex justify-end">
-          <div className="text-center w-64">
+        <div className="mt-12 sm:mt-20 print:!mt-8 flex justify-end">
+          <div className="text-center w-full sm:w-64">
             <div className="border-t border-slate-400 pt-1 text-sm text-slate-600">Измерил (подпис)</div>
           </div>
         </div>
 
-        <div className="mt-10 pt-4 border-t border-slate-200 text-center text-[10px] text-slate-400">
+        <div className="mt-6 sm:mt-10 print:!mt-4 pt-4 border-t border-slate-200 text-center text-[10px] text-slate-400">
           Документът е генериран от складовата система на {company?.name || ""} · {wt.d} {wt.tm}
         </div>
       </div>
@@ -170,9 +173,17 @@ export default function WeighNotePrint() {
   );
 }
 
-function InfoBox({ label, children }: { label: string; children: React.ReactNode }) {
+function InfoBox({
+  label,
+  children,
+  className = "",
+}: {
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <div className="border border-slate-200 rounded-lg p-3">
+    <div className={`min-w-0 border border-slate-200 rounded-lg p-3 ${className}`}>
       <div className="text-[10px] uppercase tracking-widest text-slate-400 mb-1">{label}</div>
       {children}
     </div>

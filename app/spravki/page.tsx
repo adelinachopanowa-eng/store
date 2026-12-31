@@ -208,7 +208,7 @@ function ReportTable({ report, data, onChanged }: { report: Report; data: any[];
     const totQty = data.reduce((s, r) => s + Number(r.quantity_kg), 0);
     return (
       <>
-        <div className="grid grid-cols-3 gap-4 mb-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3 mb-4">
           <Stat label="Общо наличност" value={fmtKg(totQty)} color="blue" />
           <Stat label="Складова стойност" value={fmtLv(totVal)} color="green" />
           <Stat label="Материали" value={String(data.length)} />
@@ -226,7 +226,7 @@ function ReportTable({ report, data, onChanged }: { report: Report; data: any[];
     const totKg = data.reduce((s, d) => s + Number(d.accounted_quantity), 0);
     return (
       <>
-        <div className="grid grid-cols-3 gap-4 mb-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-3 mb-4">
           <Stat label="Брой доставки" value={String(data.length)} />
           <Stat label="Нето (чисто)" value={fmtKg(totKg)} color="blue" />
           <Stat label="Обща стойност" value={fmtLv(tot)} color="green" />
@@ -251,7 +251,7 @@ function ReportTable({ report, data, onChanged }: { report: Report; data: any[];
     const cost = data.reduce((s, x) => s + Number(x.cost_value || 0), 0);
     return (
       <>
-        <div className="grid grid-cols-4 gap-4 mb-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 sm:grid-cols-4 mb-4">
           <Stat label="Брой продажби" value={String(data.length)} />
           <Stat label="Приход" value={fmtLv(rev)} color="green" />
           <Stat label="Себестойност" value={fmtLv(cost)} />
@@ -277,7 +277,7 @@ function ReportTable({ report, data, onChanged }: { report: Report; data: any[];
     const tot = data.reduce((s, x) => s + Number(x._amount || 0), 0);
     return (
       <>
-        <div className="grid grid-cols-2 gap-4 mb-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 mb-4">
           <Stat label="Брой за фактуриране" value={String(data.length)} color="amber" />
           <Stat label="Обща сума" value={fmtLv(tot)} color="blue" />
         </div>
@@ -301,7 +301,7 @@ function ReportTable({ report, data, onChanged }: { report: Report; data: any[];
     const edits = data.filter((x) => x.action === "edit").length;
     return (
       <>
-        <div className="grid grid-cols-2 gap-4 mb-4">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 mb-4">
           <Stat label="Редакции" value={String(edits)} color="amber" />
           <Stat label="Анулирани документи" value={String(voids)} color="red" />
         </div>
@@ -346,7 +346,7 @@ function UnpaidReport({ data, onChanged }: { data: any[]; onChanged: () => void 
   const tot = data.reduce((s, x) => s + Number(x._amount || 0), 0);
   return (
     <>
-      <div className="grid grid-cols-2 gap-4 mb-4">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 mb-4">
         <Stat label="Брой неплатени" value={String(data.length)} color="amber" />
         <Stat label="Обща сума" value={fmtLv(tot)} color="red" />
       </div>
